@@ -384,6 +384,7 @@ GridNode* LazyThetaCostmapPlanner::lazy_theta_plan(
     }
   }
 
+  clear_queue();
   return nullptr;
 }
 
