@@ -120,8 +120,15 @@ void LazyThetaCostmapPlanner::update(NavState & nav_state)
   // Fallback memory check in case the costmap dynamically resizes during runtime
   if (node_pool_.size() != map_size) {
     node_pool_.resize(map_size);
-    node_visited_id_.resize(map_size);
+    node_initialized_.resize(map_size);
+    g_cost_cache_.resize(map_size);
+    visited_.resize(map_size);
   }
+
+  // --- FAST FLAT MEMORY RESETS ---
+  std::fill(node_initialized_.begin(), node_initialized_.end(), false);
+  std::fill(visited_.begin(), visited_.end(), false);
+  std::fill(g_cost_cache_.begin(), g_cost_cache_.end(), -1.0);
 
   rclcpp::Time latest_stamp = nav_state.get<rclcpp::Time>("map_time");
   if (rclcpp::Time(robot_pose.header.stamp, latest_stamp.get_clock_type()) > latest_stamp) {
@@ -226,9 +233,6 @@ std::vector<geometry_msgs::msg::Pose> LazyThetaCostmapPlanner::plan_path(
   const geometry_msgs::msg::Pose & start,
   const geometry_msgs::msg::Pose & goal)
 {
-  // --- FAST FLAT MEMORY RESETS ---
-  std::fill(node_visited_id_.begin(), node_visited_id_.end(), 0);
-  run_id_++;
   const unsigned char* char_map = map.getCharMap();
 
   unsigned int sx, sy, gx, gy;
@@ -284,30 +288,64 @@ GridNode* LazyThetaCostmapPlanner::lazy_theta_plan(
   const unsigned char* char_map,
   unsigned int size_x)
 {
+  int sid = grid_to_map_index(*start_node);
+
   start_node->g_cost = 0.0;
   start_node->h_cost = euclidean_distance(*start_node, *goal_node);
-  start_node->is_in_queue = true;
   start_node->parent = start_node;
 
   open_queue_.push(start_node);
+  g_cost_cache_[sid] = 0.0;
 
   while (!open_queue_.empty())
   {
     GridNode* current = open_queue_.top();
     open_queue_.pop();
 
-    current->is_in_queue = false;
+    int cid = grid_to_map_index(*current);
 
-    if (current->parent && current->parent->parent && current->parent != current)
+    if (visited_[cid]) {
+      continue;
+    }
+
+    if (current->g_cost > g_cost_cache_[cid]) {
+      continue;
+    }
+
+    if (current->parent && current->parent->parent)
     {
-      GridNode* grand_parent = current->parent->parent;
-      if (line_of_sight(current->x, current->y, grand_parent->x, grand_parent->y, char_map, size_x))
+      auto actual_grandparent = current->parent->parent;
+      if (line_of_sight(current->x, current->y, actual_grandparent->x, actual_grandparent->y, char_map, size_x))
       {
-        double current_g_cost = grand_parent->g_cost + (euclidean_distance(*current, *grand_parent) * get_grid_cost(*current, char_map));
-        if (current_g_cost < current->g_cost)
+        current->parent = actual_grandparent;
+      }
+      else
+      {
+        double min_g = std::numeric_limits<double>::infinity();
+        GridNode* best_fallback_parent = nullptr;
+
+        for (const auto & d : dirs)
         {
-          current->parent = grand_parent;
-          current->g_cost = current_g_cost;
+          int nx = current->x + d.dx;
+          int ny = current->y + d.dy;
+          int nid = grid_to_map_index(nx, ny);
+
+          if (is_grid_on_map(nx, ny) && is_map_cell_free(nx, ny, char_map) && visited_[nid])
+          {
+            GridNode* nbr_node = &node_pool_[nid];
+            double g_val = g_cost_cache_[nid];
+            double cost_to_active = g_val + (d.dist * get_grid_cost(*current, char_map));
+            if (cost_to_active < min_g) {
+              min_g = cost_to_active;
+              best_fallback_parent = nbr_node;
+            }
+          }
+        }
+
+        if (best_fallback_parent) {
+          current->g_cost = min_g;
+          g_cost_cache_[cid] = min_g;
+          current->parent = best_fallback_parent;
         }
       }
     }
@@ -317,35 +355,35 @@ GridNode* LazyThetaCostmapPlanner::lazy_theta_plan(
       return current;
     }
 
+    visited_[cid] = true;
+
     for (const auto & d : dirs)
     {
       int nx = current->x + d.dx;
       int ny = current->y + d.dy;
+      int nid = grid_to_map_index(nx, ny);
 
-      if (is_grid_on_map(nx, ny) && is_map_cell_free(nx, ny, char_map)) {
-        GridNode* nbr_node = get_node_from_pool(nx, ny);
+      if (is_grid_on_map(nx, ny) && is_map_cell_free(nx, ny, char_map) && !visited_[nid]) {
+        GridNode* assumed_grandparent = current->parent ? current->parent : current;
+        GridNode* neighbor_node = get_node_from_pool(nx, ny);
 
-        double g_cost = current->g_cost + (d.dist * get_grid_cost(*nbr_node, char_map));
-        double h_cost = euclidean_distance(*nbr_node, *goal_node);
-        double f_cost = g_cost + h_cost;
+        double new_g_cost = assumed_grandparent->g_cost + (euclidean_distance(*neighbor_node, *assumed_grandparent) * get_grid_cost(*neighbor_node, char_map));
+        double nbr_g_cost = g_cost_cache_[nid];
 
-        if ((nbr_node->g_cost + nbr_node->h_cost) > f_cost)
+        if (nbr_g_cost < 0.0 || new_g_cost < nbr_g_cost)
         {
-          nbr_node->g_cost = g_cost;
-          nbr_node->h_cost = h_cost;
-          nbr_node->parent = current;
+          g_cost_cache_[nid] = new_g_cost;
 
-          if(!nbr_node->is_in_queue){
-            nbr_node->is_in_queue = true;
-            open_queue_.push(nbr_node);
-          }
+          neighbor_node->g_cost = new_g_cost;
+          neighbor_node->h_cost = euclidean_distance(*neighbor_node, *goal_node);
+          neighbor_node->parent = current;
+
+          open_queue_.push(neighbor_node);
         }
       }
     }
-
   }
 
-  clear_queue();
   return nullptr;
 }
 
@@ -464,16 +502,13 @@ bool LazyThetaCostmapPlanner::line_of_sight(
 GridNode* LazyThetaCostmapPlanner::get_node_from_pool(int x, int y) {
   int index = grid_to_map_index(x, y);
   GridNode* node = &node_pool_[index];
-  if (node_visited_id_[index] != run_id_) 
-  {
+  if (!node_initialized_[index]) {
     node->x = x;
     node->y = y;
-    node->g_cost = std::numeric_limits<double>::infinity();
+    node->g_cost = std::numeric_limits<double>::max();
     node->h_cost = 0.0;
     node->parent = nullptr;
-    node->is_in_queue = false;
-
-    node_visited_id_[index] = run_id_;
+    node_initialized_[index] = true;
   }
   return node;
 };

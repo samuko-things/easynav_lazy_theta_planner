@@ -1,6 +1,6 @@
 ## EasyNav Lazy Theta Planner (ROS2)
 
-*A lightweight Lazy Theta-P planner for ROS 2 [EasyNav](https://github.com/EasyNavigation)*
+_A lightweight Lazy theta* planner for ROS 2 [EasyNav](https://github.com/EasyNavigation)_
 
 **easynav_lazy_theta_simple_planner**
 </br>
@@ -16,7 +16,7 @@
 
 **easynav_lazy_theta_planner** is a ROS 2 [EasyNav](https://github.com/EasyNavigation) planner plugin implementing Lazy Theta*, an any-angle pathfinding algorithm for grid-based navigation.</br>
 Unlike conventional grid-based planners that produce paths constrained to grid edges, Lazy Theta* can generate paths with fewer directional changes and more direct trajectories.</br>
-Seeing there's no any angle planner for [EasyNav](https://github.com/EasyNavigation) (only A* planner is implemented), I develped this as an addon to the list os easynav planners</br>
+Seeing there's no any angle planner for [EasyNav](https://github.com/EasyNavigation) (only A* planner is implemented), I developed this as an add-on to the list os easynav planners</br>
 
 The planner is experimental and open for anyone to try, test, and contribute to.
 
@@ -28,7 +28,7 @@ The planner is experimental and open for anyone to try, test, and contribute to.
 
 - **Straight paths**: Reduces unnecessary turns and grid-aligned movement.
 
-- **Lazy Theta-P**: Uses lazy line-of-sight checking to reduce computational overhead (uses same algorithm as Nav2 Theta Star).
+- **Lazy Theta**: Uses lazy line-of-sight checking to reduce computational overhead.
 
 - **Cost-aware planning**: Accounts for costmap traversal costs when evaluating paths.
 
@@ -54,6 +54,7 @@ planner_node:
       freq: 0.5
       plugin: easynav_lazy_theta_simple_planner/LazyThetaSimplePlanner
       robot_radius: 0.15
+      clearance_distance: 0.1
 ```
 
 **easynav_lazy_theta_costmap_planner**
