@@ -25,7 +25,6 @@ struct GridNode
 
   double g_cost{0.0};
   double h_cost{0.0};
-  bool is_in_queue{false};
   GridNode *parent{nullptr};
 
   GridNode(int _x = 0, int _y = 0) : x(_x), y(_y) {}
@@ -126,8 +125,9 @@ protected:
   CostmapMeta costmap_meta_;
 
   std::vector<GridNode> node_pool_; ///< Pool of grid nodes used during path search.
-  std::vector<int> node_visited_id_; ///< Stores visitation identifiers for grid nodes.
-  int run_id_ = 0; ///< Identifier for the current search iteration.
+  std::vector<bool> node_initialized_; ///< Pool of grid nodes used during path search.
+  std::vector<double> g_cost_cache_; ///< Pool of grid nodes used during path search.
+  std::vector<bool> visited_; ///< Pool of grid nodes used during path search.
 
   /// Publisher for the computed navigation path (for visualization or monitoring).
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr path_pub_;
